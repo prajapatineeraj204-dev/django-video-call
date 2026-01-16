@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Django Video Call</title>
+</head>
+<body>
+
+<h2>Simple Video Call (WebRTC + Django)</h2>
+
+<video id="localVideo" autoplay muted></video>
+<video id="remoteVideo" autoplay></video>
+
+<script>
+const socket = new WebSocket("ws://127.0.0.1:8000/ws/call/");
+const peer = new RTCPeerConnection();
+
+navigator.mediaDevices.getUserMedia({video:true, audio:true})
+.then(stream => {
+    localVideo.srcObject = stream;
+    stream.getTracks().forEach(track => peer.addTrack(track, stream));
+});
+
+peer.ontrack = e => {
+    remoteVideo.srcObject = e.streams[0];
+};
+
+peer.onicecandidate = e => {
+    if(e.candidate){
+        socket.send(JSON.stringify({candidate:e.candidate}));
+    }
+};
+
+socket.onmessage = async e => {
+    const data = JSON.parse(e.data);
+
+    if(data.offer){
+        await peer.setRemoteDescription(data.offer);
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        socket.send(JSON.stringify({answer:answer}));
+    }
+
+    if(data.answer){
+        await peer.setRemoteDescription(data.answer);
+    }
+
+    if(data.candidate){
+        await peer.addIceCandidate(data.candidate);
+    }
+};
+
+async function startCall(){
+    const offer = await peer.createOffer();
+    await peer.setLocalDescription(offer);
+    socket.send(JSON.stringify({offer:offer}));
+}
+
+setTimeout(startCall, 2000);
+</script>
+
+</body>
+</html>
